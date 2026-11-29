@@ -55,16 +55,21 @@ def boot(by, stat, n=1000, seed=0):
     return np.percentile(vals, [2.5, 97.5])
 
 
-def run_variant(v, frames, subs, cross_room=False, folds=5, n_q=600, seed=0, bb="dinov2"):
-    A = np.load(f"{OUT}/emb_{bb}_{v}.npy").astype(np.float32)
+def run_variant(v, frames, subs, cross_room=False, folds=5, n_q=600, seed=0, bb="dinov2", A=None, head_=True):
+    """A: features in frames order (default: loaded from OUT); head_=False: nearest neighbour on A, no trained head."""
+    if A is None:
+        A = np.load(f"{OUT}/emb_{bb}_{v}.npy").astype(np.float32)
     res = {m: {"gal": [], "k4": [], "k16": [], "pos": [], "neg": [], "gsize": []} for m in MS}
     for k in range(folds):
         test_s = set(subs[k::folds])
         tr = [i for i, f in enumerate(frames) if f["subject"] not in test_s and not f["private"]]
         sid = {s: i for i, s in enumerate(sorted({frames[i]["subject"] for i in tr}))}
-        head = train_head(A[tr], np.array([sid[frames[i]["subject"]] for i in tr]))
-        with torch.no_grad():
-            Z = F.normalize(head(torch.tensor(A)), dim=-1).numpy()
+        if head_:
+            head = train_head(A[tr], np.array([sid[frames[i]["subject"]] for i in tr]))
+            with torch.no_grad():
+                Z = F.normalize(head(torch.tensor(A)), dim=-1).numpy()
+        else:
+            Z = A / np.maximum(np.linalg.norm(A, axis=1, keepdims=True), 1e-8)
         idx = link_eval.build_index([dict(f, private=f["private"] or f["subject"] not in test_s) for f in frames])
         rng = random.Random(1000 * k + seed)
         for m in MS:
@@ -101,6 +106,9 @@ def run_variant(v, frames, subs, cross_room=False, folds=5, n_q=600, seed=0, bb=
         r = res[m]
         row = {}
         for key in ("gal", "k4", "k16"):
+            if not r[key]:                 # e.g. K = 16 with fewer than 16 test households
+                row[key] = (float("nan"),) * 3
+                continue
             by = {}
             for s, ok in r[key]:
                 by.setdefault(s, []).append(ok)
@@ -122,7 +130,7 @@ def run_variant(v, frames, subs, cross_room=False, folds=5, n_q=600, seed=0, bb=
         row["gsize"] = float(np.mean(r["gsize"]))
         out[m] = row
         f = lambda t: f"{100 * t[0]:.1f} [{100 * t[1]:.1f}, {100 * t[2]:.1f}]"
-        print(f"{bb}/{v}{' cross_room' if cross_room else ''} m={m}: gallery rank-1 {f(row['gal'])} (gallery {row['gsize']:.0f}, "
+        print(f"{bb}{'' if head_ else ' NN'}/{v}{' cross_room' if cross_room else ''} m={m}: gallery rank-1 {f(row['gal'])} (gallery {row['gsize']:.0f}, "
               f"chance {100 / row['gsize']:.1f}) | K=4 {f(row['k4'])} | K=16 {f(row['k16'])} | AUC {row['auc'][0]:.3f} "
               f"[{row['auc'][1]:.3f}, {row['auc'][2]:.3f}] | TPR@1%FPR {100 * row['tpr1']:.1f} | TPR@0.1%FPR "
               f"{100 * row['tpr01']:.1f} | pos {row['n_pos']} neg {row['n_neg']}", flush=True)

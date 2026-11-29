@@ -51,24 +51,47 @@ In this pilot, no upload form was both useful and hard to link. Accuracy needs r
 context is what identifies the home. Face blurring changed only 1.6% of HD-EPIC frames, and the 12 largest changes were all
 false detections. Details and the selective-escalation analysis: `src/routing/route_select.py`.
 
-## Repository
+## Repository: where is what
 
 ```
-src/
-  data/      dataset preparation: Charades-Link frames and upload variants, HD-EPIC download / frames / QA,
-             image features
-  qa/        question answering: STAR, HD-EPIC pilot forms (notes, crops, planner), GPT models, object labels
-  linking/   household linking: nearest-neighbour and trained linking models, VLM linking model, gallery and
-             growth tests, the linking engine used to replay escalation policies
-  routing/   which questions the device should send (held-out rules on HD-EPIC, learned router on STAR)
-  privacy/   linking, sensitive-content and household-profile risk of each upload form; on-device gate
-  analysis/  summaries of the GPU runs
-scripts/     setup and one run script per experiment group
-DATA.md      datasets, the data release, and the folder layout
+src/            analyses and the cleaned release code (run on a laptop CPU, as modules from the repository root)
+  data/           dataset preparation: Charades-Link frames and upload variants, HD-EPIC download / frames / QA,
+                  image features
+  qa/             question answering: STAR, HD-EPIC pilot forms (notes, crops, planner), GPT models, object labels
+  linking/        household linking: nearest-neighbour and trained linking models, VLM linking model, gallery and
+                  growth tests, the linking engine used to replay escalation policies
+    upload_link.py            linking of real HD-EPIC uploads, every upload form, SigLIP or MegaLoc
+    link_metrics_objonly.py   Charades, 60 homes: each form against SigLIP (+ trained head) and MegaLoc
+    trained_link_objonly.py   can a trained linking model link objects-only uploads?
+    scale_homes.py            Charades: linking as the number of homes grows (4 -> 108)
+  agent/          the privacy-aware device agent (the method), replayed from saved model answers
+    upload_plan.py            which frames make up each upload, which object classes each question needs
+    agent_v2.py               P01 pilot (277 questions): send rule (5-fold by video), guard, link budget
+    agent_v3.py               all 9 homes (1,094 questions): send rule trained leave-one-home-out, guard, budget,
+                              and the fixed confidence-threshold rule as the comparison
+    agent_replay.py, finder.py   earlier agent replay; where in a long video to look
+  routing/        which questions the device should send (held-out rules on HD-EPIC, learned router on STAR)
+  privacy/        linking, sensitive-content and household-profile risk of each upload form; on-device gate
+  analysis/       summaries of the GPU runs
+scripts/        setup and one run script per experiment group (release code)
+server/         the GPU server code exactly as it was run (all model runs, including every agent run);
+                see server/README.md for each run, its outputs, and which src/ file each server file became
+DATA.md         datasets, the data release, and the folder layout
 ```
 
-Every script runs as a module from the repository root, for example `python -m src.linking.gallery_link`. Each
-file starts with a short description and its commands.
+Where to look for a result:
+
+| result | GPU run (server/) | analysis (src/) |
+|---|---|---|
+| Charades linking, more homes, stronger linking models | `run_all.sh`, `src/run_agent3.sh` | `src/linking/` (`gallery_link`, `link_metrics_objonly`, `scale_homes`) |
+| HD-EPIC pilot accuracy of each upload form | `src/pilot_run*.sh`, `src/run_agent*.sh` | `src/routing/route_select.py` |
+| linking of each HD-EPIC upload form (SigLIP, MegaLoc) | `src/run_agent2.sh`, `src/run_agent3.sh` | `src/linking/upload_link.py` |
+| privacy-aware agent, P01 pilot | `src/run_agent.sh` .. `src/run_agent3.sh` | `src/agent/agent_v2.py` |
+| privacy-aware agent, all 9 homes | `src/run_plan.sh`, `src/run_qobj817.sh` | `src/agent/agent_v3.py` |
+
+Every analysis runs as a module from the repository root, for example `python -m src.linking.gallery_link`. Every
+server script runs from inside `server/`, for example `bash src/run_plan.sh`. Each file starts with a short
+description and its commands.
 
 ## Setup
 

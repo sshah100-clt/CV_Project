@@ -1,9 +1,14 @@
 # data, model weights and outputs (data comes from the official dataset pages and the GitHub release)
-data/
-results/
-logs/
-release/
-hf_cache/
+# (anchored with a leading / so that src/data/ is NOT ignored)
+/data/
+/results/
+/logs/
+/release/
+/hf_cache/
+/server/data/
+/server/logs/
+/server/hf_cache/
+/server/results_summary.txt
 
 # Python
 .venv/
