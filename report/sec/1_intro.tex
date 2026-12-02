@@ -2,33 +2,34 @@
 \label{sec:intro}
 
 Home assistants with cameras could answer questions such as ``how much pasta did I weigh?'' or ``how did I stir the pan?''.
-A small vision-language model (VLM) can run on a home device, but it is much weaker than large models in the cloud.
-A natural design is therefore an edge--cloud system: the device answers the questions it can, and sends a few video frames of the hard questions to a larger cloud model.
-Every such request sends part of a home video to a provider.
+A small vision-language model (VLM) can run on such a home device, but it is much weaker than large models in the cloud.
+A natural design is therefore an edge--cloud system, in which the device answers the questions it can and sends the hard ones to a larger cloud model.
+Each of these requests, which we call \emph{uploads}, carries a few frames of a home video to the cloud provider.
 
-Two protections are already used for such requests.
+Two protections are already used for such uploads.
 Faces are blurred, and a relay hides who sent each request, so the provider sees no account and no IP address.
 Apple's Private Cloud Compute is one deployed example of this approach~\cite{apple2024pcc}, and Oblivious HTTP is a standard for such relays~\cite{rfc9458}.
-The standard itself notes that requests sent through such a relay remain ``linkable by their content''~\cite{rfc9458}.
-For home video, the content is the home: the same kitchen, the same objects and the same layout appear in every upload.
-If the provider can group uploads by home, it can build a history of that home over time, including its routines, its people and its contents, without knowing a name.
-We call this \emph{linking}.
+The same standard warns that requests sent through a relay remain ``linkable by their content''~\cite{rfc9458}.
+For home video, this content is the home itself, because the same kitchen, the same objects and the same layout appear in every upload.
+A provider that can group uploads by home can therefore build a history of that home over time, including its routines, its people and its contents, without knowing a name.
+We call this grouping \emph{linking}.
 
-This paper asks two research questions.
+Linking leads to two research questions, which this paper answers in turn.
 \textbf{RQ1:} With faces blurred and the sender hidden, can the provider tell which uploads come from the same home, from the images alone?
-\textbf{RQ2:} Can the device still get help from the cloud while keeping linking low?
-We assume that the device must send hard questions to the cloud: it cannot run a larger model itself.
+\textbf{RQ2:} If so, can the device still get help from the cloud model while keeping linking low?
+For RQ2, we assume that the device must send hard questions to the cloud model, because it cannot run a larger model itself.
 
-We answer both questions on two datasets of real home video with 149 homes in total: HD-EPIC~\cite{perrett2025hdepic} (9 kitchens, long head-camera videos) and Charades~\cite{sigurdsson2016hollywood} with questions from STAR~\cite{wu2021star} (140 homes, a camera placed in the room).
-We play the role of the provider and link uploads with two existing image models, SigLIP~\cite{zhai2023siglip} and the place recognition model MegaLoc~\cite{berton2025megaloc}, without training on our homes.
-We count an upload as linked only when wrong links are rare (1 in 100).
-For RQ2, we build a device agent that sends only when the device is unsure, tries less revealing kinds of upload in turn, and checks each upload with a guard before sending it.
-We test the agent with two cloud models of very different strength, Qwen2.5-VL-7B~\cite{bai2025qwen25vl} and GPT-6.2 Sol~\cite{openai2026gpt62}, on exactly the same uploads.
+We study both questions on two datasets of real home video with 149 homes in total.
+HD-EPIC~\cite{perrett2025hdepic} has 9 kitchens filmed with a head-mounted camera, and Charades~\cite{sigurdsson2016hollywood}, with questions from STAR~\cite{wu2021star}, has 140 homes filmed with a camera placed in the room.
+On these datasets, we play the role of the provider and link uploads with two existing linking models: SigLIP~\cite{zhai2023siglip} and the place recognition model MegaLoc~\cite{berton2025megaloc}.
+Neither linking model is trained on our homes, and an upload counts as linked only when wrong links are rare (1 in 100).
+To address RQ2, we build a device agent that sends a question only when the device is unsure. The agent tries less revealing kinds of upload in turn and checks each upload with a guard.
+We test this agent with two cloud models of very different strength, Qwen2.5-VL-7B~\cite{bai2025qwen25vl} and GPT-6.2 Sol~\cite{openai2026gpt62}, on exactly the same uploads.
 
-Our main findings are as follows.
+Our experiments lead to four main findings.
 \begin{itemize}
-\item \textbf{Face blurring and a hidden sender do not stop linking.} MegaLoc links 92.5\% of centre-crop uploads on HD-EPIC and 69.4\% of face-blurred uploads on Charades to their home at 1\% false links. On Charades, it ranks the right home first among about 114 homes for 66.4\% of uploads.
-\item \textbf{The most useful upload is the one that reveals the home.} With the 7B cloud, only the centre crop improves accuracy over the device (40.1\% to 46.6\%). Showing only the detected objects lowers linking to 54.1\% but also lowers accuracy below the device. A strong cloud model (GPT-6.2 Sol) gains far more from every kind of upload, including the less revealing ones.
-\item \textbf{A device-side guard keeps linking low and keeps part of the gain.} On HD-EPIC, the guard lowers linking from 94.3\% to 0.3\% (5.5\% with a 5\% budget). It keeps 2.2 to 3.0 points with the 7B and 15.4 to 16.6 points with GPT-6.2 Sol, and in both cases beats sending the same number of random questions.
-\item \textbf{The guard must be as strong as the provider.} A guard that checks with SigLIP while the provider uses MegaLoc lets more linked uploads through on both datasets, and on Charades 52.0\% of the uploads it sends are linked.
+\item \textbf{Face blurring and a hidden sender do not stop linking.} MegaLoc links 92.5\% of centre-crop uploads on HD-EPIC and 69.4\% of face-blurred uploads on Charades to their home at 1\% false links. On Charades, it also ranks the right home first among about 114 homes for 66.4\% of uploads.
+\item \textbf{The most useful upload is the one that reveals the home.} With the 7B as the cloud model, only the centre crop improves accuracy over the device (40.1\% to 46.6\%). Showing only the detected objects lowers linking to 54.1\%, but it also lowers accuracy below that of the device. In contrast, GPT-6.2 Sol gains far more from every kind of upload, including the less revealing ones.
+\item \textbf{A guard on the device keeps linking low and keeps part of the gain.} On HD-EPIC, the guard lowers linking from 94.3\% to 0.3\% (5.5\% with a 5\% budget). It keeps 2.2 to 3.0 points with the 7B and 15.4 to 16.6 points with GPT-6.2 Sol, and in both cases it beats sending the same number of random questions.
+\item \textbf{The guard must be as strong as the provider.} A guard that checks with SigLIP while the provider uses MegaLoc lets more linked uploads through on both datasets. On Charades, 52.0\% of the uploads that this weaker guard sends are linked.
 \end{itemize}

@@ -2,36 +2,39 @@
 \label{sec:related}
 
 \paragraph{Choosing between a small and a large model.}
-Several methods decide when a query needs a large model.
+Several methods decide when a query needs a large model instead of a small one.
 FrugalGPT~\cite{chen2024frugalgpt} passes a query through a chain of models, cheapest first, and stops when a scorer accepts the answer.
-Hybrid LLM~\cite{ding2024hybrid} predicts how hard a query is and sends only hard queries to the large model.
-RouteLLM~\cite{ong2025routellm} learns from human preference data when the strong model is needed.
-Our device agent makes the same kind of decision, but these works study only cost and accuracy, not what the requests reveal.
+Instead of a chain, Hybrid LLM~\cite{ding2024hybrid} predicts how hard a query is and sends only the hard queries to the large model.
+RouteLLM~\cite{ong2025routellm} makes the same decision with a router learned from human preference data.
+Our device agent also decides when to call the larger model, but these methods consider only cost and accuracy, not what each request reveals.
 
 \paragraph{Removing private content before sending.}
+A second line of work removes private content from each image before it leaves the device.
 MEPS~\cite{shi2026meps} protects edge--cloud video inference by encrypting a frame only when its private content matters for the task.
-PrivEdge-VLM~\cite{rashid2026privedge} scores the privacy risk of each image region in drone video and decides whether the work is done on the device, at the edge or on a cleaned copy in the cloud.
-QGVM~\cite{zaree2026qgvm} keeps only the image regions a question needs before an image is sent to a cloud VLM, and lowers the rate at which a photo can be located within 1\,km from 26\% to 6\%.
+For drone video, PrivEdge-VLM~\cite{rashid2026privedge} scores the privacy risk of each image region.
+Based on this score, it runs the work on the device, at the edge, or on a cleaned copy in the cloud.
+QGVM~\cite{zaree2026qgvm} keeps only the image regions that a question needs before an image is sent to a cloud VLM.
+With this step, the rate at which a photo can be located within 1\,km falls from 26\% to 6\%.
 Our question-guided objects follow the same idea.
-All three methods judge each frame or image on its own.
-None of them asks whether many uploads from one home can be linked to each other.
+However, all three methods judge each frame or image on its own, and none of them asks whether many uploads from one home can be linked to each other.
 
 \paragraph{Recognising people and places in video.}
+Other work shows that video reveals who people are and where they are.
 EgoPrivacy~\cite{li2025egoprivacy} shows that foundation models can recover identity, scene, gender and race from head-camera video.
 Activity-Biometrics~\cite{azad2024activity} identifies a person from how they perform daily activities, also on Charades with blurred faces.
-Both train on labelled data and do not consider what an assistant sends to a cloud model.
-Visual place recognition models such as MegaLoc~\cite{berton2025megaloc} are trained to recognise the same place across images; we use one as the provider's linking model without any training on our homes.
+Both methods train on labelled data, and neither considers what an assistant sends to a cloud model.
+Place recognition models such as MegaLoc~\cite{berton2025megaloc} are trained to recognise the same place across images, so we use one as the provider's linking model, without any training on our homes.
 
 \paragraph{Agents that send video frames to the cloud.}
-Agents for long video decide which frames to look at.
+Agents for long video decide which frames to look at, and some of them send these frames to the cloud.
 AVP~\cite{wang2026avp} runs a plan--observe--reflect loop that chooses which parts of a long video to inspect.
-CFD~\cite{cai2026cfd} describes the video in text on the device and fetches frames only when the text is not enough, which saves cost in an edge--cloud split.
-These works treat sending frames as a cost in compute or bandwidth, not in privacy.
+CFD~\cite{cai2026cfd} describes the video in text on the device and fetches frames only when the text is not enough, which saves cost in an edge--cloud system.
+Both agents treat sending frames as a cost in compute or bandwidth, not as a cost in privacy.
 
 \paragraph{Hiding the sender.}
-Oblivious HTTP~\cite{rfc9458} uses a relay so that the server does not learn who sent a request, and notes that requests remain linkable by their content.
-Pham \etal~\cite{pham2026prompt} show this for text: anonymous prompts can be linked back to their author by their content, even behind a relay.
-We study the same threat for images from home video.
-
-\paragraph{Gap.}
-To our knowledge, no prior work tests whether a home's uploads to a cloud VLM can be linked to each other once faces are blurred and the sender is hidden, shows that the uploads which improve the answers are the ones that link, or gives the device a way to limit linking while it still sends.
+The last line of work hides who sent a request.
+Oblivious HTTP~\cite{rfc9458} uses a relay so that the server does not learn the sender, and it notes that requests remain linkable by their content.
+Pham \etal~\cite{pham2026prompt} confirm this risk for text, since anonymous prompts can be linked back to their author by their content, even behind a relay.
+We study the same risk for images from home video.
+To our knowledge, no prior work tests whether a home's uploads to a cloud VLM can be linked once faces are blurred and the sender is hidden.
+Nor does prior work show that the uploads which improve the answers are the ones that link, or give the device a way to limit linking while it still sends.

@@ -2,10 +2,25 @@
 \label{sec:conclusion}
 
 We showed that blurring faces and hiding the sender do not stop a cloud provider from linking a home's video uploads.
-With an existing place recognition model and only 1 wrong link in 100, the provider links 92.5\% of the most useful uploads on HD-EPIC and 69.4\% of face-blurred uploads on Charades to their home.
-The uploads that improve the cloud's answers are the ones that reveal the home, and removing the room lowers linking but does not stop it.
-A device agent that sends only when it is unsure and checks each upload with a guard keeps linking low on both datasets.
-How much accuracy it keeps depends on the cloud model: on HD-EPIC, 3.0 points with Qwen2.5-VL-7B and 16.6 points with GPT-6.2 Sol, at 5.5\% linking.
-The guard protects best when its linking model is as strong as the provider's; a weaker one lets more linked uploads through.
+With an existing place recognition model and only 1 wrong link in 100, the provider links 92.5\% of the most useful uploads on HD-EPIC to their home. On Charades, it links 69.4\% of face-blurred uploads.
+These most useful uploads are the ones that reveal the home, and removing the room lowers linking but does not stop it.
+To limit linking, our device agent sends only when the device is unsure and checks each upload with a guard, which keeps linking low on both datasets.
+How much accuracy the agent keeps depends on the cloud model: on HD-EPIC, it keeps 3.0 points with Qwen2.5-VL-7B and 16.6 points with GPT-6.2 Sol, at 5.5\% linking.
+The guard protects best when its linking model is as strong as the provider's, since a weaker one lets more linked uploads through.
 
-Future work should make the send rule depend on the strength of the cloud model, build question-guided uploads for questions that name no object, and test more homes over longer time spans, for example with EPIC-KITCHENS~\cite{damen2022epic}.
+These results suggest three directions for future work.
+First, the send rule should depend on the strength of the cloud model, because our threshold rule is too cautious for GPT-6.2 Sol.
+Second, questions that name no object need their own question-guided uploads, because these uploads now keep all objects.
+Third, linking should be tested on more homes over longer time spans, for example with EPIC-KITCHENS~\cite{damen2022epic}.
+
+\section*{Acknowledgments}
+\paragraph{AI disclosure.}
+In line with IEEE policy, we disclose the use of AI-generated content in this paper.
+The AI system used was Claude (Anthropic), including Claude Opus 5.5.
+\emph{Code:} Claude wrote most of the analysis code and the server run scripts in our repository, which the authors ran and checked.
+\emph{Figures and tables:} \cref{fig:tradeoff} and \cref{tab:linking,tab:hdepic,tab:star,tab:guard} were produced by scripts written by Claude from our saved results, and the processed images in \cref{fig:uploads} were made by our upload code, also written by Claude, from dataset frames.
+\emph{Text:} Claude drafted and edited the text of every section, including the abstract, the related work and the conclusion.
+The level of use was therefore substantial for code, figures, tables and text.
+The authors set the research questions, reviewed every design decision, result and claim, and take full responsibility for the content of this paper.
+The Qwen2.5-VL models and GPT-6.2 Sol appear in this paper only as the models we study, not as writing tools.
+

@@ -1,15 +1,12 @@
 \begin{abstract}
-A small vision-language model (VLM) on a home device can answer questions about home video and send the hard questions to a larger model in the cloud.
-Such requests are usually protected by blurring faces and by hiding who sent them.
-We ask two questions.
-First, can the cloud provider still tell which uploads come from the same home, from the images alone?
-Second, can the device still get help from the cloud while keeping this linking low?
-We use two datasets with 149 homes in total: HD-EPIC (9 kitchens, 1,094 questions on long videos) and Charades with STAR questions (140 homes, 7,098 questions).
-Using an existing place recognition model and allowing only 1 wrong link in 100, a provider links 92.5\% of centre-crop uploads on HD-EPIC and 69.4\% of face-blurred uploads on Charades to their home.
-On HD-EPIC, uploads that show only the detected objects are still linked 54.1\% of the time.
-We then build a device agent that sends a question only when the device is unsure, and that checks each upload with a guard that estimates whether the provider could link it.
-On HD-EPIC, the guard lowers linking from 94.3\% to between 0.3\% and 5.5\%.
-With Qwen2.5-VL-7B as the cloud model, the agent keeps 2.2 to 3.0 of the 6.9 points that the cloud adds; with the much stronger GPT-6.2 Sol, it keeps 15.4 to 16.6 of 30.9 points.
-On Charades, the guard lowers linking to between 0\% and 7.4\%, but keeps only 0.2 to 2.7 points, because the send rule sends few questions there.
-A guard whose linking model is weaker than the provider's lets more linked uploads through, up to half of those it sends on Charades.
+A small vision-language model (VLM) on a home device can send hard questions about home video to a larger cloud model.
+These uploads are usually protected by blurring faces and by hiding who sent them.
+We ask whether the cloud provider can still tell which uploads come from the same home, and whether the device can still get help while keeping this linking low.
+To answer both questions, we use HD-EPIC (9 kitchens, 1,094 questions) and Charades with STAR questions (140 homes, 7,098 questions).
+With an existing place recognition model and only 1 wrong link in 100, a provider links 92.5\% of centre-crop uploads on HD-EPIC and 69.4\% of face-blurred uploads on Charades to their home.
+To limit this linking, we build a device agent that sends only when the device is unsure and checks each upload with a guard.
+On HD-EPIC, this guard lowers linking from 94.3\% to between 0.3\% and 5.5\%.
+With Qwen2.5-VL-7B as the cloud model, the agent keeps 2.2 to 3.0 of 6.9 points of gain; with GPT-6.2 Sol, it keeps 15.4 to 16.6 of 30.9 points.
+However, the guard only protects well when its linking model is as strong as the provider's.
+Our code and the scripts that reproduce every result are available at \url{https://github.com/sshah100-clt/CV_Project}.
 \end{abstract}
