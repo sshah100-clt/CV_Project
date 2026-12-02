@@ -1,5 +1,5 @@
 """Upload plan for the privacy-aware agent (Mac, CPU, seconds). The single source of truth for WHICH frames make up
-each upload and WHICH objects a question needs; the server script (gpu_package/src/agent_run2.py) only renders pixels.
+each upload and WHICH objects a question needs; the server script (server/src/agent_run2.py) only renders pixels.
 
 Uploads (for linking): every question becomes one upload of 8 frames spread over its window on the 2-second frame grid
 (linking_engine.windows / spread, as all earlier linking runs). Included: the 277 P01 pilot questions, plus up to 300

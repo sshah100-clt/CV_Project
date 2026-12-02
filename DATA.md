@@ -11,11 +11,25 @@ All code runs from the repository root and reads and writes under `data/` and `r
 | [HD-EPIC](https://hd-epic.github.io/) | videos of P01-P09 and the VQA benchmark questions | `python -m src.data.hdepic --data data download` (videos + questions) or `... questions` (questions only) puts them in `data/hdepic/` |
 
 Each dataset has its own license and terms of use; read them before downloading. We do not redistribute any video,
-frame or annotation file.
+frame or annotation file, except six example frames (two from Charades, four from HD-EPIC) in Figure 1 of the report.
 
 Detector models (`scripts/setup.sh` downloads them): YuNet face detector and YOLO11n-seg, in `data/models/`.
 
-## 2. Derived data (GitHub release)
+## 2. Final results (GitHub release `data-v2`)
+
+`scripts/run_final.sh` reproduces every number in the final report from two archives. Unpack both in the
+repository root.
+
+| archive | contents |
+|---|---|
+| `final_inputs.tar.gz` | model answers: `data/hdepic/results/qa_<model>_<form>_<tag>.jsonl` for the device (`Qwen2.5-VL-3B-Instruct_raw`) and both cloud models (`Qwen2.5-VL-7B-Instruct`, `gpt-6.2-sol`) on the three uploads (`cropcenter`, `cropobjfull`, `cropqobj`), for the 277 pilot questions (`f32_pt30_dense_dev`) and the 817 further questions (`f32_dense_plan817`); `data/star/results/star_*.jsonl` (device on raw frames, both cloud models on face-blurred frames). Image features: `data/hdepic/emb_siglip_*_s2.npz` and `emb_siglip_link4_qobj.npz` (SigLIP), `data/hdepic/emb_megaloc_link5_{blur,center,objonly,qobj}.npz` (MegaLoc), `data/charades_link/emb_{siglip,megaloc}_blur.npy` with the frame index `frames.json` and `near_duplicates.json` |
+| `results_saved.tar.gz` | `results_saved/agent/`: our outputs of `run_final.sh` (agent results, upload plan, demo trail), used by `run_final.sh --check` |
+
+The two other inputs come from their official pages: the HD-EPIC questions (`python -m src.data.hdepic --data data
+questions`) and the EPIC-KITCHENS-100 noun list (`run_final.sh` downloads it). Both were checked to be identical to the
+files we used. The GPT-6.2 Sol answer files come with `.meta.json` files that record the model, prompt and settings.
+
+## 3. Earlier derived data (GitHub release `data-v1`)
 
 The release holds what our runs produced: model answers, image and text features, and episode lists. Unpack every
 archive in the repository root; the paths inside match the layout below. With the release alone,
@@ -44,7 +58,7 @@ QA forms: `raw` (device, raw frames), `blur` (face-blurred frames), `cropguided`
 `objonly` (objects-only images), `gated` (frames after the on-device gate), `blind` (question only),
 `boxsize` / `boxdraw` (GPT box-format checks, box questions only).
 
-## 3. Layout
+## 4. Layout
 
 ```
 data/
@@ -53,5 +67,5 @@ data/
   charades_link/     frames.json, raw/ blur/ ... (frames per upload variant), mask/, emb_*.npy, vlm_*.jsonl
   star/              STAR_val.json, frames/<variant>/, results/
   hdepic/            vqa/, videos/, frames/{raw,blur,...}/, emb_*.npz, results/, privacy/, labels/
-results/             analysis outputs (linking/, routing/, star/)
+results/             analysis outputs (agent/ for the final report; linking/, routing/, star/)
 ```

@@ -1,0 +1,42 @@
+% Built on the official CVPR 2026 LaTeX template (github.com/cvpr-org/author-kit, release CVPR2026-v1(latex)),
+% camera-ready version. Compile: pdflatex main; bibtex main; pdflatex main; pdflatex main (or upload the folder to Overleaf).
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+%%%%%%%%% PAPER TYPE
+\usepackage{cvpr}              % To produce the CAMERA-READY version
+% \usepackage[review]{cvpr}      % To produce the REVIEW version
+% \usepackage[pagenumbers]{cvpr} % To force page numbers, e.g. for an arXiv version
+
+% Import additional packages in the preamble file, before hyperref
+\input{preamble}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\paperID{*****}
+\def\confName{CVPR}
+\def\confYear{2026}
+
+\title{Can a Cloud Provider Link Home Video Uploads?\\Measuring and Limiting Linking in Edge--Cloud Video Question Answering}
+
+\author{Swapn Shah \qquad Omckar Savlani \qquad Kevin Richard\\
+University of North Carolina at Charlotte\\
+Charlotte, NC, USA
+}
+
+\begin{document}
+\maketitle
+\input{sec/0_abstract}
+\input{sec/1_intro}
+\input{sec/2_related}
+\input{sec/3_method}
+\input{sec/4_experiments}
+\input{sec/5_conclusion}
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{main}
+}
+
+\end{document}

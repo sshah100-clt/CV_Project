@@ -1,0 +1,124 @@
+\section{Method}
+\label{sec:method}
+
+\subsection{Setting}
+\label{sec:setting}
+
+A home device runs a small VLM that sees the raw video and answers multiple-choice questions about it.
+For a hard question, the device can send an \emph{upload} to a cloud VLM: a few frames of the video, processed on the device, together with the question and its answer options.
+The upload passes through a relay that hides who sent it, and every frame is face-blurred.
+The cloud model answers from the upload alone.
+
+\paragraph{The provider.}
+The provider answers every request correctly but keeps the uploads it receives.
+It has no account name and no IP address, so the images are its only evidence.
+It tries to decide whether a new upload comes from the same home as uploads it already holds.
+We give the provider earlier uploads of each home that are already correctly grouped, and we measure how often it can add a new upload to the right group.
+The provider uses an existing image model and does no training on our homes.
+
+\paragraph{Kinds of upload.}
+The device can send four kinds of upload (\cref{fig:uploads}).
+\emph{Face-blurred frames}: the frames with every face found by YuNet~\cite{wu2023yunet} pixelated (box enlarged by 1.5$\times$).
+\emph{Centre crop}: the middle 60\% of the frame in width and height, cut from the full-resolution video, so the cloud model sees more detail.
+\emph{Objects only}: the frame with everything grey except the boxes of movable objects.
+Objects are detected by OWLv2~\cite{minderer2023owlv2} with the 300 noun classes of EPIC-KITCHENS-100~\cite{damen2022epic}; we keep boxes with a score of at least 0.2, drop classes that are parts of the room or fixed appliances (\eg cupboard, sink, hob, fridge), and drop boxes larger than 25\% of the frame.
+\emph{Question-guided objects}: objects only, but restricted to the object classes that the question or its options name, plus hands.
+Names are matched through each class name, its plural and its synonyms in the EPIC-KITCHENS-100 list.
+If the question names no object, all detected objects are kept, and the upload equals the objects-only upload.
+
+\begin{figure*}[t]
+  \centering
+  \setlength{\tabcolsep}{1.5pt}
+  \begin{tabular}{cccccc}
+    \includegraphics[width=0.16\linewidth]{figures/charades_raw.jpg} &
+    \includegraphics[width=0.16\linewidth]{figures/charades_blur.jpg} &
+    \includegraphics[width=0.16\linewidth]{figures/hdepic_frame.jpg} &
+    \includegraphics[width=0.16\linewidth]{figures/hdepic_center.jpg} &
+    \includegraphics[width=0.16\linewidth]{figures/hdepic_objects.jpg} &
+    \includegraphics[width=0.16\linewidth]{figures/hdepic_qobj.jpg} \\
+    \small (a) Charades frame & \small (b) Face blurred & \small (c) HD-EPIC frame & \small (d) Centre crop & \small (e) Objects only & \small (f) Question-guided \\
+    & & & \footnotesize 0.47 $\geq$ 0.21: blocked & \footnotesize 0.34 $\geq$ 0.23: blocked & \footnotesize 0.24 $<$ 0.28: sent
+  \end{tabular}
+  \caption{\textbf{Kinds of upload.}
+  (a--b) Face blurring hides the person but not the room, and the room identifies the home.
+  (c--f) One HD-EPIC question (home P01): ``How did the person stir the contents of the pan?''.
+  The device is unsure (41\% on its top option, which is wrong), so the agent tries the uploads in turn.
+  Below each upload: the guard's score, \ie its MegaLoc similarity to the 30 earlier uploads of this home, and its limit (\cref{sec:agent}).
+  The centre crop shows the same wall and hob the home has sent many times and is blocked.
+  The objects-only image keeps every detected object (pans, knife block, sieve, grater) and is also blocked.
+  The question-guided image keeps only a pan and the hand holding the spatula; it is sent, and both cloud models answer correctly.}
+  \label{fig:uploads}
+\end{figure*}
+
+\subsection{Measuring linking}
+\label{sec:linking}
+
+Each frame $x$ is turned into a unit-length feature vector $\phi(x)$ by an existing image model.
+We use two: SigLIP~\cite{zhai2023siglip}, a general image--text model, and MegaLoc~\cite{berton2025megaloc}, a model built to recognise places.
+The similarity of an upload $u$ to a set of uploads $H$ is the highest cosine similarity over all pairs of frames:
+\begin{equation}
+  s(u, H) = \max_{x \in u,\; y \in H} \phi(x)^\top \phi(y).
+  \label{eq:score}
+\end{equation}
+
+\paragraph{Same-home and different-home scores.}
+Consider the uploads that a policy sends, in time order.
+For the $i$-th sent upload $u_i$ of home $h$, the provider holds $H_i$: up to $m = 8$ earlier uploads of the same home, drawn at random from the home's earlier sent uploads.
+We use only earlier uploads from \emph{other recordings} (other videos), because uploads from the same recording can share near-identical frames; the harm we study is linking across days and sessions.
+The same-home score is $p_i = s(u_i, H_i)$.
+For each other home $g$, the provider also holds sets $G$ of $m$ uploads of $g$ of the same kind, and we compute different-home scores $s(u_i, G)$ (three random sets per home).
+
+\paragraph{Linking rate.}
+The provider must link with few mistakes, or its groups are useless.
+We therefore set a cut-off $t$ at the 99th percentile of all different-home scores of the policy, pooled over its sent uploads and homes, so that only 1 in 100 different-home comparisons passes it.
+The linking rate is the share of sent uploads whose same-home score passes the cut-off:
+\begin{equation}
+  \text{linking rate} = \frac{1}{N} \sum_{i=1}^{N} \mathbf{1}\left[p_i > t\right],
+  \label{eq:rate}
+\end{equation}
+where $N$ is the number of sent uploads with a history, pooled over all homes.
+This is the true positive rate at a 1\% false positive rate, a standard way to report attacks that must be confident~\cite{carlini2022membership}.
+We also report the rate at 0.1\% and the rank-1 rate: the share of uploads whose same-home score is higher than the score for every other home.
+
+\subsection{The device agent}
+\label{sec:agent}
+
+The agent handles a home's questions in time order. For each question, it takes the following steps.
+
+\paragraph{1. Answer on the device.}
+The device model gives a probability to each answer option, and its confidence is the probability of the option it picks.
+If the confidence is at least 0.6, the agent keeps the device's answer and sends nothing.
+The value 0.6 was fixed on a pilot study before the main runs (\cref{sec:data}).
+
+\paragraph{2. Pick an upload.}
+Otherwise, the agent tries the kinds of upload from the most to the least accurate on the pilot: centre crop, objects only, question-guided objects.
+
+\paragraph{3. Guard.}
+The guard estimates whether the provider could link the upload, using the same rule as the provider.
+Let $H$ be the home's earlier sent uploads from other recordings.
+The \emph{score} of a candidate upload $u$ is $s(u, H)$ from \cref{eq:score}, computed with the guard's own linking model.
+The \emph{limit} $\tau(u)$ is the score that $u$ reaches against uploads of other homes only 1 time in 100.
+The device computes it from reference homes that it holds, which are separate from the homes the provider compares against: it draws 60 sets $G_1, \dots, G_{60}$ of $\min(|H|, 8)$ uploads of the same kind, each from a random reference home, and takes
+\begin{equation}
+  \tau(u) = \text{99th percentile of } \{ s(u, G_j) \}_{j=1}^{60}.
+  \label{eq:limit}
+\end{equation}
+If $s(u, H) \geq \tau(u)$, the upload is \emph{blocked} and the agent tries the next kind.
+The limit depends on the upload, so each kind of upload of each question gets its own limit.
+The guard compares with the whole history $H$, while the provider holds at most 8 uploads, which makes the guard slightly cautious.
+If the home has no earlier upload from another recording, there is nothing to link to, and the upload passes.
+
+\paragraph{4. Budget (optional).}
+A guard that blocks everything gives no gain, so we add an optional budget $B$, fixed in advance.
+Let $n_h$ be the number of questions home $h$ has asked so far, counting the current one, and $F_h$ the number of blocked uploads that were still sent.
+A blocked upload may still be sent if
+\begin{equation}
+  F_h + 1 \leq B \cdot n_h .
+  \label{eq:budget}
+\end{equation}
+For example, with $B = 5\%$, after 20 questions one blocked upload may be sent.
+The budget limits how many risky uploads are sent; it does not bound the measured linking rate.
+
+\paragraph{5. Send.}
+The first upload that passes is sent, and the cloud model's answer is used.
+If no upload passes, the device's answer is used.

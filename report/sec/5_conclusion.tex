@@ -1,0 +1,11 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+We showed that blurring faces and hiding the sender do not stop a cloud provider from linking a home's video uploads.
+With an existing place recognition model and only 1 wrong link in 100, the provider links 92.5\% of the most useful uploads on HD-EPIC and 69.4\% of face-blurred uploads on Charades to their home.
+The uploads that improve the cloud's answers are the ones that reveal the home, and removing the room lowers linking but does not stop it.
+A device agent that sends only when it is unsure and checks each upload with a guard keeps linking low on both datasets.
+How much accuracy it keeps depends on the cloud model: on HD-EPIC, 3.0 points with Qwen2.5-VL-7B and 16.6 points with GPT-6.2 Sol, at 5.5\% linking.
+The guard protects best when its linking model is as strong as the provider's; a weaker one lets more linked uploads through.
+
+Future work should make the send rule depend on the strength of the cloud model, build question-guided uploads for questions that name no object, and test more homes over longer time spans, for example with EPIC-KITCHENS~\cite{damen2022epic}.

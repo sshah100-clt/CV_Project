@@ -1,0 +1,209 @@
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Data}
+\label{sec:data}
+
+\paragraph{HD-EPIC.}
+HD-EPIC~\cite{perrett2025hdepic} contains long videos from 9 participants, each filming their own kitchen with a head-mounted camera on at least three days, together with multiple-choice questions with five options (chance 20\%).
+Because the camera is on the head, the wearer's face is not in view.
+We use 1,094 questions from all 9 homes: 277 pilot questions from home P01 (11 of its 27 videos, at most 30 questions per question type) and 817 further questions drawn at random from all homes (up to 300 per home).
+The homes contribute 577 (P01), 14, 84, 136, 12, 54, 124, 66 and 27 questions (P02--P09).
+For question answering, each question gets up to 32 frames at 448\,px, spread evenly over the part of the video the question is about, plus the moments the question names.
+For linking, each question is one upload of up to 8 frames (median 6) spread over the same part of the video, rendered as each kind of upload.
+
+\paragraph{Charades with STAR questions.}
+Charades~\cite{sigurdsson2016hollywood} contains 9,848 short videos of daily activities, each recorded by one person in their own home, with a camera placed in the room.
+We use its subject field as the home label; when we checked 30 random subjects by eye, 28 showed the same home in every video.
+STAR~\cite{wu2021star} provides 7,098 validation questions with four options (chance 25\%) on 914 Charades videos from 140 homes.
+A person is in almost every frame, so face blurring matters here.
+Each question gets 4 frames from its part of the video; the device sees them as recorded, and the cloud sees them face-blurred.
+For linking, an upload is one video, represented by 3 face-blurred frames at 25\%, 50\% and 75\% of its length; the agent sends or keeps all the questions of a video together, using the device's mean confidence over them.
+Charades has no recording times, so each home's videos arrive in a random order.
+Videos of the same home with near-identical frames never serve as each other's history.
+A real provider receives more frames per upload than our linking test uses, so our linking rates are likely lower bounds.
+
+\paragraph{Reference and comparison homes.}
+The guard's reference homes and the provider's comparison homes never overlap.
+On HD-EPIC, for each home, the uploads of the other 8 homes are split by video into two halves: one half serves as the guard's reference and the other as the provider's comparison.
+On Charades, the guard's reference homes are the 127 Charades subjects without STAR questions, and the provider compares each home with the other 139 homes.
+On HD-EPIC, the provider holds only what the agent sends.
+On Charades, we report the case in which the provider already holds up to 8 earlier uploads of each home (from the home's videos without STAR questions), and also the case in which it holds none.
+
+\subsection{Models and implementation}
+
+The device runs Qwen2.5-VL-3B-Instruct~\cite{bai2025qwen25vl} on the raw frames.
+We use two cloud models on exactly the same uploads, prompts and frames: Qwen2.5-VL-7B-Instruct, and GPT-6.2 Sol~\cite{openai2026gpt62}, a much stronger model that we query through its API with low image detail and low reasoning effort.
+Qwen models answer with the option letter of highest next-token probability.
+GPT-6.2 Sol answers with a letter, which we read from its reply; on HD-EPIC we use the benchmark's official system prompt.
+All 10,380 GPT requests returned a valid letter.
+For the cloud, the objects-only and question-guided images are rendered at 756\,px, and the centre crop is cut from the full-resolution video and resized to 448\,px.
+The linking models are SigLIP (\texttt{siglip-base-patch16-224}) and MegaLoc (DINOv2-B backbone, 322\,px input), both used as released.
+Objects are detected with OWLv2 (\texttt{owlv2-base-patch16-ensemble}).
+The VLMs ran on a server with four 24\,GB GPUs; all linking and agent analyses ran on a laptop CPU from saved model outputs and features.
+
+\paragraph{Protocol.}
+All rules were fixed before the main runs: the confidence threshold of 0.6 and the order of upload kinds were set on the 277 pilot questions with the 7B, the history size is $m = 8$, and the budgets are 5, 10, 20 and 40\%.
+The pilot questions are part of the 1,094 HD-EPIC questions; on Charades, every rule is used unchanged.
+We report accuracy and its change over the device alone, with a 95\% confidence interval from 2,000 bootstrap resamples of homes and an exact McNemar test.
+As a baseline for each policy, we send the same number of uploads of each kind on randomly chosen questions (mean of 200 draws).
+Both cloud models see the same uploads, so every decision, including the guard's, is identical for the two, and only accuracy differs.
+
+\subsection{RQ1: Can the provider link a home's uploads?}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}l cc ccccc@{}}
+    \toprule
+     & \multicolumn{2}{c}{Accuracy, \% (change)} & \multicolumn{4}{c}{Linked by MegaLoc} & SigLIP \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-7} \cmidrule(lr){8-8}
+    Upload & 7B cloud & GPT-6.2 Sol cloud & at 1\% & at 0.1\% & AUC & Rank-1 & at 1\% \\
+    \midrule
+    \tablerows{tables/tab_linking.tex}
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Accuracy and linking for each kind of upload, when every question is sent.}
+  Linked: share of uploads linked to their home across recordings, when 1\% (or 0.1\%) of different-home comparisons are wrongly linked (\cref{eq:rate}); 858 HD-EPIC and 906 Charades uploads have a history.
+  AUC separates same-home from different-home scores.
+  Rank-1: share of uploads for which the true home scores highest.
+  The provider holds up to 8 earlier uploads of the home.}
+  \label{tab:linking}
+\end{table*}
+
+\Cref{tab:linking} shows that blurring faces and hiding the sender do not stop linking.
+On HD-EPIC, MegaLoc links 92.5\% of centre crops to their home at 1\% false links, and still 86.1\% at 0.1\%.
+On Charades, where the homes differ more and each upload has only 3 frames, it links 69.4\% of face-blurred uploads, and ranks the right home first among about 114 homes for 66.4\% of them.
+Even when the provider holds no earlier upload of the home and uses only what the device sends, it links 60.4\%.
+Since one wrong link in 100 is allowed, such a provider can collect most of a home's uploads into one group, which is enough to learn its routines.
+
+Hiding the room helps, but less than one might expect.
+Objects-only uploads are still linked 54.1\% of the time on HD-EPIC, because the same pans, boards and appliances appear in a kitchen every day.
+Question-guided objects are linked only 3.7\% of the time.
+This number understates their risk: for 538 of the 1,094 questions, the question names no object and the upload keeps all objects, and the cut-off is pooled over all uploads.
+
+The choice of linking model matters.
+SigLIP links only 32.6\% of centre crops on HD-EPIC and 38.9\% of Charades uploads, about a third and a half of what MegaLoc links.
+A privacy check with a general image model would therefore underestimate the risk.
+
+The same table shows the tension behind RQ2.
+With the 7B cloud, only the centre crop improves accuracy over the device (40.1\% to 46.6\%), and it is the most linkable upload.
+Objects only (36.4\%) and question-guided objects (33.7\%) are worse than the device alone.
+GPT-6.2 Sol is much stronger: it reaches 75.0\% from the centre crop, 66.9\% from objects only and 59.9\% from question-guided objects, so a strong cloud model can still answer well from the less revealing uploads.
+
+\subsection{RQ2: Can the device get help while limiting linking?}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{8pt}
+  \begin{tabular}{@{}l r cc c r@{}}
+    \toprule
+    Policy & Uploads sent & 7B cloud & GPT-6.2 Sol cloud & Random (7B / GPT) & Linked, \% (n) \\
+    \midrule
+    \tablerows{tables/tab_hdepic.tex}
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{The agent on HD-EPIC} (1,094 questions, 9 homes).
+  Accuracy in \% (change in points over the device alone).
+  Random: accuracy when the same number of uploads of each kind is sent on randomly chosen questions.
+  Linked: share of sent uploads linked across recordings by MegaLoc at 1\% false links (in brackets, the number of sent uploads with a history).
+  The guard also uses MegaLoc.
+  Both cloud models receive the same uploads, so the uploads sent and the linking are shared.}
+  \label{tab:hdepic}
+\end{table*}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/tradeoff.pdf}
+  \caption{\textbf{Accuracy against linking on HD-EPIC.}
+  Each point is a policy from \cref{tab:linking,tab:hdepic}; the line joins the agent with the guard and budgets of 5, 20 and 40\%, and without the guard (``send when unsure'').
+  Points at the same horizontal position are the same uploads answered by the two cloud models.}
+  \label{fig:tradeoff}
+\end{figure}
+
+\paragraph{HD-EPIC.}
+\Cref{tab:hdepic} and \cref{fig:tradeoff} show the agent on HD-EPIC.
+The device is below the 0.6 threshold for 812 of the 1,094 questions (74\%).
+Sending the centre crop for all of them gives the most accuracy with the 7B (47.0\%, +6.9), but 94.3\% of the sent uploads are linked.
+With the guard, linking falls to 0.3\%.
+The agent then often sends a less revealing upload instead: of the 467 uploads it sends, 207 are objects only and 73 question-guided.
+It keeps 2.2 of the 6.9 points with the 7B (95\% CI $[+0.7, +5.9]$) and 15.4 of the 30.9 points with GPT-6.2 Sol ($[+7.9, +30.1]$).
+With a 5\% budget, linking is 5.5\%, and the gain is +3.0 with the 7B ($[+1.4, +6.7]$, $p = 0.017$) and +16.6 with GPT-6.2 Sol ($[+9.0, +31.3]$).
+In every row, the agent beats sending the same uploads on random questions, by 1.9 to 2.7 points with the 7B and by 3.1 to 5.0 points with GPT-6.2 Sol, so its choice of questions matters.
+Larger budgets buy back accuracy at a cost in privacy: with a 40\% budget, GPT-6.2 Sol reaches 64.4\%, but 45.3\% of the uploads are linked.
+This is more than the budget itself, because uploads that pass the guard can still be linked by the provider.
+With a strong cloud model, the guard keeps a large part of the gain; with a weak one, the uploads it allows are mostly the ones that model answers poorly.
+
+\begin{table*}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{8pt}
+  \begin{tabular}{@{}l r cc cc@{}}
+    \toprule
+     & & & & \multicolumn{2}{c}{Linked, \% (n), when the provider holds} \\
+    \cmidrule(lr){5-6}
+    Policy & Videos sent & 7B cloud & GPT-6.2 Sol cloud & 8 earlier uploads & no earlier uploads \\
+    \midrule
+    \tablerows{tables/tab_star.tex}
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{The agent on Charades / STAR} (7,098 questions on 914 videos, 140 homes).
+  Accuracy in \% (change in points over the device alone), when the provider already holds up to 8 earlier uploads of each home.
+  Linked: as in \cref{tab:hdepic}, when the provider already holds up to 8 earlier uploads of each home, or none.
+  When it holds none, the guard blocks less (122 videos sent instead of 20) and keeps +1.1 points with the 7B and +2.7 with GPT-6.2 Sol.}
+  \label{tab:star}
+\end{table*}
+
+\paragraph{Charades / STAR.}
+On Charades (\cref{tab:star}) the cloud helps less: sending everything adds 3.1 points with the 7B and 10.2 with GPT-6.2 Sol.
+The device is more confident here, and the 0.6 rule sends only 181 of the 914 videos, so sending when unsure adds only 1.3 and 3.4 points.
+Charades has one kind of upload, so the guard can only send or block.
+When the provider already holds 8 uploads of each home, almost every upload is linkable: the guard blocks all but 20 videos, linking falls from 70.0\% to 0\%, and the gain is 0.2 points with the 7B and 0.5 with GPT-6.2 Sol.
+The budget then buys accuracy back only by allowing linking (21.4\% at 5\%).
+When the provider holds no earlier uploads, the guard lowers linking from 45.1\% to 7.4\% and keeps 1.1 of 1.3 points with the 7B and 2.7 of 3.4 with GPT-6.2 Sol.
+The rows with the guard and no budget or a 5\% budget rest on few linking events (19 to 57 uploads with a history), so their linking rates are uncertain.
+
+\paragraph{The guard must be as strong as the provider.}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.4pt}
+  \begin{tabular}{@{}l cc cc cc@{}}
+    \toprule
+     & \multicolumn{2}{c}{HD-EPIC} & \multicolumn{2}{c}{Charades (8 held)} & \multicolumn{2}{c}{Charades (none)} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+    Guard uses & MegaLoc & SigLIP & MegaLoc & SigLIP & MegaLoc & SigLIP \\
+    \midrule
+    \tablerows{tables/tab_guard.tex}
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Linked uploads (\%) when the guard checks with a weaker model than the provider.} The provider always links with MegaLoc at 1\% false links. On Charades, the provider already holds 8 earlier uploads of each home, or none.}
+  \label{tab:guard}
+\end{table}
+
+\Cref{tab:guard} repeats the agent with a guard that checks with SigLIP while the provider uses MegaLoc.
+The weaker guard lets more linked uploads through on both datasets.
+On HD-EPIC, linking rises from 0.3\% to 1.5\% without a budget and from 5.5\% to 11.6\% with a 5\% budget.
+On Charades, when the provider already holds 8 uploads of each home, the effect is large: 52.0\% of the uploads that the SigLIP guard sends are linked, against 0\% for the MegaLoc guard.
+A device can only protect against a linking model that is at most as strong as its own.
+
+\paragraph{A learned send rule.}
+We also trained a send rule instead of the fixed threshold: a logistic regression that predicts, from the device's confidence, the gap between its top two options, the entropy of its option probabilities, the probability mass on the option letters and the question type, whether each upload would fix the device's answer.
+We trained it leaving one home out.
+It did not beat the threshold: with the 7B, 46.4\% without the guard (threshold 47.0\%), 41.6\% with the guard (42.3\%), and 41.7\% at 3.6\% linking with a 5\% budget (43.1\% at 5.5\%).
+
+\paragraph{A strong cloud needs a different send rule.}
+The 0.6 threshold was set with the 7B, and it is too cautious for GPT-6.2 Sol.
+On HD-EPIC, always sending question-guided objects with GPT-6.2 Sol (59.9\%, 3.7\% linked) is better than the agent with the guard (55.6\%, 0.3\% linked), and on Charades the rule keeps 3.4 of the 10.2 points that GPT-6.2 Sol could add.
+A send rule should depend on how strong the cloud model is.
+
+\subsection{Limitations}
+We study 149 homes, but HD-EPIC has only 9, and one home has 53\% of its questions; its confidence intervals are therefore wide.
+The 0.6 threshold was set on pilot questions that are part of the HD-EPIC test set.
+The provider is given correctly grouped earlier uploads of each home; a provider that must build the groups itself would make more mistakes, while one that holds more uploads, or more frames per upload, would link more.
+The linking rate of question-guided objects is measured with a cut-off pooled over all uploads, and half of these uploads keep all objects.
+The budget bounds the number of risky uploads, not the measured linking rate, and a provider with a stronger linking model than the guard's could link uploads the guard lets through.
+Finally, GPT-6.2 Sol answers 31.4\% of the 277 pilot questions correctly without seeing any image (the 7B: 25.6\%; chance 20\%), so it may have seen some of these questions or their videos before.

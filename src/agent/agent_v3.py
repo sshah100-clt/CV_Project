@@ -48,6 +48,7 @@ T_CONF = 0.6                                  # threshold rule, chosen on the pi
 T_ORDER = ("center", "objfull", "qobj")       # pilot 7B accuracy: 46.6, 36.8, 35.4
 LAMBDAS = [0.0, 0.05, 0.10, 0.20]
 BUDGETS = [0.05, 0.10, 0.20, 0.40]
+TRAIL = {"name": None, "rows": []}   # set "name" to a policy name to record its per-question decisions (agent_demo.py)
 
 
 class HomeLinker(V2.Linker):
@@ -147,6 +148,14 @@ def main(a):
     raw = load(DEVICE)
     ans = {f: load(n) for f, (n, _) in FORMS.items()}
     qids = [k for k in raw if all(k in ans[f] for f in FORMS) and k in pos_of]
+    cloud = getattr(a, "cloud", None)
+    ans_eval = ans
+    if cloud:   # another cloud model on exactly the same uploads (e.g. a GPT model): only its answers change. Every
+        # decision (sends, guard, random draws) stays exactly as in the 7B run; the cloud's answers only score accuracy.
+        ans_eval = {f: load(n.replace("Qwen2.5-VL-7B-Instruct", cloud.replace("/", "_"))) for f, (n, _) in FORMS.items()}
+        miss = {f: sum(k not in ans_eval[f] for k in qids) for f in FORMS}
+        assert not any(miss.values()), f"cloud {cloud}: answers missing for questions the 7B answered {miss}"
+        print(f"cloud model {cloud} on the same {len(qids)} questions and uploads", flush=True)
     miss = len(raw) - len(qids)
     homes = np.array([ups[pos_of[k]]["home"] for k in qids])
 
@@ -156,7 +165,8 @@ def main(a):
     order = sorted(range(len(qids)), key=lambda i: (homes[i], start(qids[i])))    # per home, in time order
     qids, homes = [qids[i] for i in order], homes[order]
     ok0 = np.array([raw[k]["pred"] == raw[k]["gold"] for k in qids])
-    okc = {f: np.array([ans[f][k]["pred"] == ans[f][k]["gold"] for k in qids]) for f in FORMS}
+    okc = {f: np.array([ans[f][k]["pred"] == ans[f][k]["gold"] for k in qids]) for f in FORMS}           # decisions
+    okc_eval = {f: np.array([ans_eval[f][k]["pred"] == ans_eval[f][k]["gold"] for k in qids]) for f in FORMS}  # accuracy
     feats_p = UL.load_forms(ups, a.linker)
     feats_d = feats_p if a.device_linker == a.linker else UL.load_forms(ups, a.device_linker)
     F = {f: UL.drop_empty(feats_p[key], f)[0] for f, (_, key) in FORMS.items()}
@@ -164,7 +174,7 @@ def main(a):
     HL = {h: HomeLinker(ups, F, Fd, h) for h in np.unique(homes)}
     print(f"{len(qids)} questions ({miss} without all answers left out), homes "
           + ", ".join(f"{h} {int((homes == h).sum())}" for h in np.unique(homes))
-          + f"; device {100 * ok0.mean():.1f}, " + ", ".join(f"7B {f} {100 * okc[f].mean():.1f}" for f in FORMS)
+          + f"; device {100 * ok0.mean():.1f}, " + ", ".join(f"cloud {f} {100 * okc_eval[f].mean():.1f}" for f in FORMS)
           + f"; provider linking model {a.linker}, guard's {a.device_linker}", flush=True)
 
     hs = np.unique(homes)
@@ -202,7 +212,7 @@ def main(a):
 
     report("device only", ok0, [])
     for f in FORMS:
-        report(f"always {f}", okc[f], [(i, f) for i in range(len(qids))])
+        report(f"always {f}", okc_eval[f], [(i, f) for i in range(len(qids))])
     X = feats(qids, raw, Q)
     p0 = loho(X, ok0.astype(int), homes)
     gain = {f: loho(X, okc[f].astype(int), homes) - p0 for f in FORMS}
@@ -221,23 +231,35 @@ def main(a):
             h = homes[i]
             seen[h] = seen.get(h, 0) + 1
             best, bg, fl = None, lam, False
+            steps = []
             q_ = pos_of[qids[i]]
             hist = [(pos_of[qids[j]], g) for j, g in sent if homes[j] == h]
             hist = [(j, g) for j, g in hist if not (HL[h].vset[j] & HL[h].vset[q_])]      # other sessions only
             for f in gain:
                 if gain[f][i] <= bg:
                     continue
-                if guard and hist and HL[h].s(f, q_, hist, dev=True) >= HL[h].tau(f, q_, len(hist), rng):
-                    if budget is None or nfl.get(h, 0) + 1 > budget * seen[h]:
-                        blocked += 1
+                if guard and hist:
+                    sc = HL[h].s(f, q_, hist, dev=True)          # same calls in the same order as before
+                    th = HL[h].tau(f, q_, len(hist), rng)
+                    steps.append({"form": f, "score": sc, "tau": th, "n_hist": len(hist)})
+                    if sc >= th:
+                        if budget is None or nfl.get(h, 0) + 1 > budget * seen[h]:
+                            blocked += 1
+                            steps[-1]["outcome"] = "blocked"
+                            continue
+                        best, bg, fl = f, gain[f][i], True
+                        steps[-1]["outcome"] = "flagged, sent within budget"
                         continue
-                    best, bg, fl = f, gain[f][i], True
-                    continue
+                    steps[-1]["outcome"] = "passed"
+                else:
+                    steps.append({"form": f, "n_hist": len(hist) if guard else None, "outcome": "no check" if guard else "no guard"})
                 best, bg, fl = f, gain[f][i], False
             if best:
                 sent.append((i, best))
-                ok[i] = okc[best][i]
+                ok[i] = okc_eval[best][i]
                 nfl[h] = nfl.get(h, 0) + fl
+            if name == TRAIL["name"]:
+                TRAIL["rows"].append({"qid": qids[i], "home": str(h), "steps": steps, "sent": best})
         flagged = sum(nfl.values())
         racc = []
         for r in range(200):
@@ -246,7 +268,7 @@ def main(a):
             k0 = 0
             for f in FORMS:
                 n = sum(g == f for _, g in sent)
-                o[perm[k0:k0 + n]] = okc[f][perm[k0:k0 + n]]
+                o[perm[k0:k0 + n]] = okc_eval[f][perm[k0:k0 + n]]
                 k0 += n
             racc.append(100 * o.mean())
         report(name, ok, sent, {"lambda": lam, "guard": guard, "budget": budget, "blocked": blocked,
@@ -279,6 +301,7 @@ if __name__ == "__main__":
     ap.add_argument("--linker", choices=["siglip", "megaloc"], default="siglip", help="provider's linking model")
     ap.add_argument("--device_linker", choices=["siglip", "megaloc"], default="siglip", help="guard's linking model")
     ap.add_argument("--mock_plan", action="store_true", help="plumbing test: read the plan817 answers of the mock run")
+    ap.add_argument("--cloud", default=None, help="cloud model answer files to use instead of the 7B's (same uploads)")
     ap.add_argument("--out")
     a = ap.parse_args()
     a.plan_model = {DEVICE: "mock_raw", FORMS["objfull"][0]: "mock_cropobjfull", FORMS["center"][0]: "mock_cropcenter",

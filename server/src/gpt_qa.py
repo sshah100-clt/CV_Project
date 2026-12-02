@@ -8,6 +8,11 @@ Forms (what the cloud receives):
   crop_center  the crops + prompt of `pilot.py qa_crop --crop_mode center`           -> qa_<model>_cropcenter_<tag>.jsonl
   text2        the edge 3B's notes (`pilot.py evidence2`) + question, no images      -> qa_<model>_text2_<tag>.jsonl
   objonly      objects-only images of the same frames (`labels.py objonly`)       -> qa_<model>_objonly_<tag>.jsonl
+  crop_objfull the agent's objects-only upload: crops/objfull images + the full-frame crop prompt, exactly as
+               `agent_run.py qa` gave them to the 7B                              -> qa_<model>_cropobjfull_<tag>.jsonl
+  crop_qobj    the agent's question-guided objects: crops/qobj images + the same prompt, exactly as
+               `agent_run2.py qa --form qobj` gave them to the 7B                -> qa_<model>_cropqobj_<tag>.jsonl
+  (--ids FILE selects exactly the listed questions, as run_plan.sh: e.g. --ids data/hdepic/plan817.txt --nframes 32)
   labels       detector labels (`labels.py make`; --evidence_model owlv2), no images -> qa_<model>_labels_<tag>.jsonl
   box_size     box questions only: frames prompt + the frame size stated            -> qa_<model>_boxsize_<tag>.jsonl
   box_draw     box questions only: boxes drawn on their frames, named by colour     -> qa_<model>_boxdraw_<tag>.jsonl
@@ -49,7 +54,8 @@ import hdepic as H  # noqa: E402
 import pilot as P   # noqa: E402
 
 SUFFIX = {"frames": "blur", "blind": "blind", "crop_guided": "cropguided", "crop_center": "cropcenter", "text2": "text2", "text3": "text3", "labels": "labels", "objonly": "objonly",
-          "box_size": "boxsize", "box_draw": "boxdraw"}
+          "box_size": "boxsize", "box_draw": "boxdraw", "crop_objfull": "cropobjfull", "crop_qobj": "cropqobj"}
+AGENT_FORMS = ("crop_objfull", "crop_qobj")
 # Box-format check (questions with a <BBOX> only): the frames form gives boxes as pixel coordinates of the 448-px
 # frames without the image size (Qwen's native format). box_size adds the image size to the same sentence; box_draw
 # draws each box on the frame at the time it refers to and names it by colour instead of coordinates.
@@ -80,6 +86,14 @@ def inputs(args, r, q, boxes):
         return H.build(q, r, "objonly", args.nframes, dense=args.dense)
     if args.form in BOX_FORMS:
         return box_inputs(args, r, q)
+    if args.form in AGENT_FORMS:   # agent_run.py qa / agent_run2.py qa: the full-frame crop prompt, its images swapped
+        got = P.crop_inputs(args, r, q, {}, "full")
+        if got is None:
+            return None
+        content, cfiles, _ = got
+        sub = args.form.split("_")[1]
+        files = [os.path.join(r, "crops", sub, q["id"], f"{j:03d}.jpg") for j in range(len(cfiles))]
+        return (content, files) if all(os.path.exists(f) for f in files) else None
     if q["id"] not in boxes:
         return None
     got = P.crop_inputs(args, r, q, boxes, args.form.split("_")[1])
@@ -289,6 +303,8 @@ def main(args):
             "annotations_sha": file_sha(glob.glob(os.path.join(r, "vqa", "*.json"))),
             "ground_sha": file_sha([P.res_path(args, f"ground_{args.ground_model}_{P.tag(args)}.jsonl")]) if args.form == "crop_guided" else None,
             "evidence_sha": file_sha([ev_path]) if args.form in ("text2", "text3", "labels") else None}
+    if getattr(args, "ids", None):        # only for --ids runs, so the settings of the earlier pilot files still match
+        meta["ids"] = {"file": os.path.basename(args.ids), "sha": file_sha([args.ids])}
 
     if args.dry:
         q = next(q for q in qs if inputs(args, r, q, boxes))
@@ -389,13 +405,100 @@ def main(args):
         sys.exit("STOPPED: " + stats["stop"])
 
 
+# ---------------------------------------------------------------- STAR / Charades (--form star)
+
+def star_main(args):
+    """The cloud model on STAR exactly as star_qa.py run gave it to the 7B: the question's 4 face-blurred frames
+    (data/star_frames/blur/<qid>_<j>.jpg) and then the same text, no system prompt. Writes
+    data/results/star_<model>_blur_0.jsonl in star_qa.py's row format (question_id, video_id, pred, gold), so the
+    STAR analysis reads it like the 7B files. Resumes by question id; failures go to <out>.errors.jsonl."""
+    qs = json.load(open(os.path.join(args.data, "star/STAR_val.json")))[: args.limit]
+    letters = ["A", "B", "C", "D"]
+    out = os.path.join(args.data, "results", f"star_{args.model.replace('/', '_')}_blur_0.jsonl")
+    meta = {"model": args.model, "form": "star", "detail": args.detail, "max_out": args.max_out,
+            "logprobs": args.logprobs, "reasoning_effort": args.reasoning_effort,
+            "star_sha": file_sha([os.path.join(args.data, "star/STAR_val.json")])}
+    mpath = out + ".meta.json"
+    if os.path.exists(mpath):
+        old = json.load(open(mpath))
+        diff = {k: (old.get(k), v) for k, v in meta.items() if old.get(k) != v}
+        if diff:
+            sys.exit(f"{out} was made with other settings {diff}")
+    else:
+        json.dump(meta, open(mpath, "w"), indent=1)
+
+    def build(q):
+        files = [os.path.join(args.data, "star_frames", "blur", f"{q['question_id']}_{j}.jpg") for j in range(4)]
+        opts = "\n".join(f"{l}. {c['choice']}" for l, c in zip(letters, q["choices"]))
+        text = f"These are frames from a home video, in time order.\nQuestion: {q['question']}\n{opts}\nAnswer with one letter: A, B, C or D."
+        parts = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(open(f, "rb").read()).decode(),
+                                                      "detail": args.detail}} for f in files]
+        return [{"role": "user", "content": parts + [{"type": "text", "text": text}]}], files
+
+    if args.dry:
+        msgs, files = build(qs[0])
+        print(json.dumps({"would_write": out, "settings": meta, "question": qs[0]["question_id"], "n_images": len(files),
+                          "text": msgs[0]["content"][-1]["text"]}, indent=1))
+        return
+    done = set()
+    if os.path.exists(out):
+        for l in open(out):
+            try:
+                done.add(json.loads(l)["question_id"])
+            except (ValueError, KeyError):
+                pass
+    todo = [q for q in qs if q["question_id"] not in done]
+    print(f"{len(todo)} questions to send ({len(done)} already done) -> {out}", flush=True)
+    api, wlock, epath = Api(args), threading.Lock(), out + ".errors.jsonl"
+    stats = {"rows": 0, "err": 0, "unparsed": 0, "in": 0, "out": 0, "stop": None}
+    fo = open(out, "a")
+
+    def one(q):
+        if stats["stop"]:
+            return
+        msgs, files = build(q)
+        resp, err = api.call(msgs)
+        with wlock:
+            if err:
+                stats["err"] += 1
+                open(epath, "a").write(json.dumps({"question_id": q["question_id"], "kind": err[0], "msg": err[1]}) + "\n")
+                if err[0] == "fatal" or (stats["err"] >= 5 and stats["rows"] == 0):
+                    stats["stop"] = err[1][:200]
+                return
+            ch = resp["choices"][0]
+            text = (ch.get("message") or {}).get("content") or ""
+            pred = parse_letter(text)
+            pred = pred if 0 <= pred < 4 else -1
+            u = resp.get("usage") or {}
+            stats["rows"] += 1; stats["unparsed"] += pred < 0
+            stats["in"] += u.get("prompt_tokens", 0); stats["out"] += u.get("completion_tokens", 0)
+            gold = [c["choice"] for c in q["choices"]].index(q["answer"])
+            fo.write(json.dumps({"question_id": q["question_id"], "video_id": q["video_id"], "pred": pred, "gold": gold,
+                                 "parsed": pred >= 0, "reply": text[:200], "model": resp.get("model"),
+                                 "n_tokens": u.get("prompt_tokens"), "out_tokens": u.get("completion_tokens")}) + "\n")
+            fo.flush()
+            if stats["rows"] in (1, 5) or stats["rows"] % 250 == 0:
+                print(f"{stats['rows']}/{len(todo)} done, {stats['err']} errors, {stats['unparsed']} unparsed", flush=True)
+
+    if todo:
+        one(todo[0])
+    with ThreadPoolExecutor(args.workers) as ex:
+        for f in as_completed([ex.submit(one, q) for q in todo[1:]]):
+            f.result()
+    print(f"finished: {stats['rows']} rows written, {stats['err']} errors, {stats['unparsed']} unparsed, "
+          f"{stats['in']} input + {stats['out']} output tokens", flush=True)
+    if stats["stop"]:
+        sys.exit("STOPPED: " + stats["stop"])
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--model", required=True)                      # exactly as the API names it
-    ap.add_argument("--form", required=True, choices=list(SUFFIX))
+    ap.add_argument("--form", required=True, choices=list(SUFFIX) + ["star"])
     ap.add_argument("--homes", nargs="+", default=["P01"])
     ap.add_argument("--split", default="dev", choices=["dev", "test", "all"])
+    ap.add_argument("--ids", default=None)                         # exactly these questions (one id per line)
     ap.add_argument("--per_type", type=int, default=30)
     ap.add_argument("--nframes", type=int, default=32)
     ap.add_argument("--dense", action="store_true")
@@ -415,4 +518,5 @@ if __name__ == "__main__":
     ap.add_argument("--max_usd", type=float, default=None)
     ap.add_argument("--retry_blocked", action="store_true")
     ap.add_argument("--dry", action="store_true")
-    main(ap.parse_args())
+    args = ap.parse_args()
+    star_main(args) if args.form == "star" else main(args)
